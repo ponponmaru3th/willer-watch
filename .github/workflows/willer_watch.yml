@@ -1,0 +1,52 @@
+name: WILLER bus watch
+on:
+  schedule:
+    - cron: '5,25,45 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_notification:
+        description: 'Send a test notification only'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: willer-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check monitoring deadline
+        id: deadline
+        run: |
+          if [[ $(TZ=Asia/Tokyo date +%Y%m%d) -le 20261229 ]]; then
+            echo 'active=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.deadline.outputs.active == 'true'
+      - uses: actions/setup-python@v6
+        if: steps.deadline.outputs.active == 'true'
+        with:
+          python-version: '3.12'
+      - name: Install packages
+        if: steps.deadline.outputs.active == 'true'
+        run: python -m pip install playwright beautifulsoup4 requests
+      - name: Test parser
+        if: steps.deadline.outputs.active == 'true'
+        run: python willer_cloud.py --self-test
+      - name: Install Chromium
+        if: steps.deadline.outputs.active == 'true' && inputs.test_notification != true
+        run: python -m playwright install --with-deps chromium
+      - name: Check availability or send test
+        if: steps.deadline.outputs.active == 'true'
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TEST_NOTIFICATION: ${{ inputs.test_notification }}
+        run: |
+          if [[ "$TEST_NOTIFICATION" == 'true' ]]; then
+            python willer_cloud.py --test-notification
+          else
+            python willer_cloud.py
+          fi
